@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef, createContext, useContext } from 'react';
-import { View, Text, TextInput, ScrollView, FlatList, TouchableOpacity as TO, StyleSheet as SS, Modal, Switch } from 'react-native';
-import { NavigationContainer, useIsFocused } from '@react-navigation/native';
+import { View, Text, TextInput, ScrollView, FlatList, TouchableOpacity as TO, StyleSheet as SS, Modal, Switch, Alert, Share } from 'react-native';
+import { NavigationContainer, useIsFocused, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons as I, MaterialCommunityIcons as MCI } from '@expo/vector-icons';
 
+const navRef = createNavigationContainerRef();
 const G = '#6BB07C', D = '#181725', GR = '#7C7C7C', BG = '#F2F3F2', BR = '#E2E2E2';
 
 /* ---------- data ---------- */
@@ -48,6 +49,43 @@ const P = {
   milk: { id: 'milk', e: '🥛', n: 'Fresh Milk', u: '1L, Price', p: 1.79 },
   cheese: { id: 'cheese', e: '🧀', n: 'Cheddar Cheese', u: '300g, Price', p: 5.25 },
   butter: { id: 'butter', e: '🧈', n: 'Butter', u: '200g, Price', p: 3.1 },
+  chips: { id: 'chips', e: '🍟', n: 'Potato Chips', u: '150g, Price', p: 2.49 },
+  crisps: { id: 'crisps', e: '🌽', n: 'Corn Crisps', u: '120g, Price', p: 1.99 },
+  burger: { id: 'burger', e: '🍔', n: 'Beef Burger', u: '1pc, Price', p: 5.99 },
+  pizza: { id: 'pizza', e: '🍕', n: 'Pizza Slice', u: '1pc, Price', p: 3.49 },
+  fries: { id: 'fries', e: '🍟', n: 'French Fries', u: '400g, Price', p: 3.99 },
+  instant: { id: 'instant', e: '🍜', n: 'Instant Noodles', u: '5pcs, Price', p: 4.5 },
+  spaghetti: { id: 'spaghetti', e: '🍝', n: 'Spaghetti', u: '500g, Price', p: 2.2 },
+};
+const META = {
+  eggred: { c: 'Eggs', b: 'Ifad' }, eggwhite: { c: 'Eggs', b: 'Kazi Farmas' },
+  pasta: { c: 'Noodles & Pasta', b: 'Ifad' }, noodles: { c: 'Noodles & Pasta' }, instant: { c: 'Noodles & Pasta', b: 'Kazi Farmas' }, spaghetti: { c: 'Noodles & Pasta' },
+  chips: { c: 'Chips & Crisps', b: 'Ifad' }, crisps: { c: 'Chips & Crisps', b: 'Kazi Farmas' }, pretzel: { c: 'Chips & Crisps' },
+  burger: { c: 'Fast Food' }, pizza: { c: 'Fast Food', b: 'Kazi Farmas' }, fries: { c: 'Fast Food', b: 'Ifad' },
+  coke: { b: 'Cocola' }, sprite: { b: 'Cocola' }, cola: { b: 'Cocola' }, grape: { b: 'Ifad' }, orange: { b: 'Kazi Farmas' },
+};
+const passFilter = (it, f) => {
+  const m = META[it.id] || {};
+  return (!f.cats.length || f.cats.includes(m.c)) && (!f.brands.length || f.brands.includes(m.b || 'Individual Collection'));
+};
+const DESC = {
+  apple: 'Apples are nutritious. Apples may be good for weight loss. Apples may be good for your heart, as part of a healthful and varied diet.',
+  banana: 'Bananas are a quick source of energy and are rich in potassium. A handy snack as part of a healthful and varied diet.',
+  tomato: 'Tomatoes are juicy and low in calories, a great base for salads, sauces and soups.',
+  carrot: 'Carrots are crunchy and rich in beta-carotene. Enjoy them raw, roasted or in soups.',
+  potato: 'Potatoes are a filling, versatile staple. Boil, bake, roast or mash them.',
+  broccoli: 'Broccoli is rich in fibre and vitamin C and is delicious steamed, roasted or stir-fried.',
+  milk: 'Fresh milk is a good source of calcium and protein.',
+  eggred: 'Fresh chicken eggs, a good source of protein for breakfast and baking.',
+  eggwhite: 'Fresh chicken eggs, a good source of protein for breakfast and baking.',
+  coke: 'A refreshing zero-sugar cola. Best served cold.',
+};
+const descOf = (it) => DESC[it.id] || `${it.n}, carefully selected and delivered fresh. Best enjoyed as part of a healthful and varied diet.`;
+const NUT = { // per 100 g: kcal, fat g, carbs g, protein g (approximate)
+  apple: [52, 0.2, 13.8, 0.3], banana: [89, 0.3, 22.8, 1.1], tomato: [18, 0.2, 3.9, 0.9], carrot: [41, 0.2, 9.6, 0.9],
+  potato: [77, 0.1, 17, 2], broccoli: [34, 0.4, 6.6, 2.8], grapes: [69, 0.2, 18, 0.7], orangef: [47, 0.1, 11.8, 0.9],
+  ginger: [80, 0.8, 17.8, 1.8], pepper: [31, 0.3, 6, 1], milk: [61, 3.3, 4.8, 3.2], butter: [717, 81, 0.1, 0.9],
+  eggred: [143, 9.5, 0.7, 12.6], eggwhite: [143, 9.5, 0.7, 12.6],
 };
 const L = (...k) => k.map((x) => P[x]);
 const cats = [
@@ -57,6 +95,8 @@ const cats = [
   { n: 'Bakery & Snacks', e: '🥐', c: '#F4EBF7', b: '#E3CCEB', k: ['bread', 'croissant', 'cookies', 'donut', 'cake', 'pretzel'] },
   { n: 'Dairy & Eggs', e: '🥛', c: '#FFF8E5', b: '#FBE9B0', k: ['milk', 'cheese', 'butter', 'eggred', 'eggwhite', 'pasta'] },
   { n: 'Beverages', e: '🧃', c: '#EDF7FC', b: '#C5E4F3', k: ['coke', 'sprite', 'grape', 'orange', 'cola', 'pepsi'] },
+  { n: 'Noodles & Pasta', e: '🍝', c: '#EEE8FA', b: '#D5C9F0', k: ['pasta', 'noodles', 'instant', 'spaghetti'] },
+  { n: 'Chips & Fast Food', e: '🍟', c: '#FDE9EE', b: '#F6C5D0', k: ['chips', 'crisps', 'burger', 'pizza', 'fries', 'pretzel'] },
 ];
 const cartInit = [
   { ...P.pepper, q: 1 }, { ...P.eggred, q: 1, p: 1.99 },
@@ -88,12 +128,40 @@ function CartProvider({ children }) {
   };
   const removePromo = () => { setPromo(0); setPromoCode(''); };
   const [profile, setProfile] = useState({ name: 'Afsar Hossen', email: 'Imshuvo97@gmail.com', phone: '+7 700 000 00 00', av: '🧑', bg: '#BFE0F0' });
-  const add = (item, qty = 1) => setItems((prev) => {
-    const found = prev.find((i) => i.id === item.id);
-    if (found) return prev.map((i) => (i.id === item.id ? { ...i, q: i.q + qty } : i));
-    return [...prev, { ...item, q: qty }];
-  });
-  return <CartCtx.Provider value={{ items, setItems, add, promo, promoCode, applyPromo, removePromo, cards, pay, setPay, addCard, removeCard, delivery, setDelivery, profile, setProfile }}>{children}</CartCtx.Provider>;
+  const [account, setAccount] = useState(null);
+  const [otp, setOtp] = useState('');
+  const [favs, setFavs] = useState(['sprite', 'coke', 'grape', 'cola', 'pepsi']);
+  const toggleFav = (id) => setFavs((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
+  const [ratings, setRatings] = useState({});
+  const setRating = (id, n) => setRatings((p) => ({ ...p, [id]: n }));
+  const [filters, setFilters] = useState({ cats: [], brands: [] });
+  const [loc, setLoc] = useState({ zone: 'Banasree', area: '' });
+  const [toast, setToast] = useState(null);
+  useEffect(() => { if (!toast) return undefined; const tm = setTimeout(() => setToast(null), 3000); return () => clearTimeout(tm); }, [toast]);
+  const add = (item, qty = 1, silent = false) => {
+    setItems((prev) => {
+      const found = prev.find((i) => i.id === item.id);
+      if (found) return prev.map((i) => (i.id === item.id ? { ...i, q: i.q + qty } : i));
+      return [...prev, { ...item, q: qty }];
+    });
+    if (!silent) setToast({ k: Date.now() });
+  };
+  const openCart = () => { setToast(null); if (navRef.isReady()) navRef.navigate('Main', { screen: 'Cart' }); };
+  return (
+    <CartCtx.Provider value={{ items, setItems, add, promo, promoCode, applyPromo, removePromo, cards, pay, setPay, addCard, removeCard, delivery, setDelivery, profile, setProfile, account, setAccount, otp, setOtp, favs, toggleFav, ratings, setRating, filters, setFilters, loc, setLoc }}>
+      <View style={{ flex: 1 }}>
+        {children}
+        {!!toast && (
+          <View pointerEvents="box-none" style={{ position: 'absolute', left: 20, right: 20, bottom: 96, zIndex: 99 }}>
+            <View style={{ backgroundColor: G, borderRadius: 14, height: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', elevation: 8 }}>
+              <View style={{ width: 26, height: 26, borderRadius: 8, backgroundColor: '#ffffffe6', alignItems: 'center', justifyContent: 'center' }}><I name="checkmark" size={18} color={G} /></View>
+              <Text style={{ color: '#fff', fontSize: 16, fontWeight: '600', marginLeft: 12, flex: 1 }}>Add to Cart</Text>
+              <TO onPress={openCart} hitSlop={10} style={{ flexDirection: 'row', alignItems: 'center' }}><Text style={{ color: '#fff', fontSize: 13 }}>Open Cart </Text><I name="chevron-forward" size={14} color="#fff" /></TO>
+            </View>
+          </View>)}
+      </View>
+    </CartCtx.Provider>
+  );
 }
 
 /* ---------- small components ---------- */
@@ -107,7 +175,7 @@ const Head = ({ nav, title, right, left = 'chevron-back', onLeft }) => (
   <View style={s.head}>
     <TO onPress={onLeft || (() => nav.goBack())} style={{ width: 40 }}>{left && <I name={left} size={26} color={D} />}</TO>
     <Text style={s.headT}>{title}</Text>
-    <View style={{ width: 40, alignItems: 'flex-end' }}>{right}</View>
+    <View style={{ minWidth: 40, alignItems: 'flex-end' }}>{right}</View>
   </View>
 );
 const Card = ({ it, nav, w = 173 }) => {
@@ -203,12 +271,61 @@ const detectCountry = (v, manual) => {
   if (v.startsWith('+7')) return manual === 'RU' || v.startsWith('+79') ? COUNTRIES[1] : COUNTRIES[0];
   return [...COUNTRIES].sort((a, b) => b.d.length - a.d.length).find((x) => v.startsWith(x.d)) || null;
 };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const Err = ({ t }) => (t ? <Text style={{ color: '#F3603F', marginTop: 6, fontSize: 13 }}>{t}</Text> : null);
+const PField = ({ label, value, onChangeText, error }) => {
+  const [sh, setSh] = useState(false);
+  return (
+    <View>
+      <View>
+        <Field label={label} value={value} onChangeText={onChangeText} secureTextEntry={!sh} autoCapitalize="none" autoCorrect={false} />
+        <TO onPress={() => setSh(!sh)} hitSlop={10} style={{ position: 'absolute', right: 0, bottom: 12 }}><I name={sh ? 'eye-outline' : 'eye-off-outline'} size={22} color={GR} /></TO>
+      </View>
+      <Err t={error} />
+    </View>
+  );
+};
+const rnd4 = () => String(1000 + Math.floor(Math.random() * 9000));
+const KEYS = [['1', ''], ['2', 'ABC'], ['3', 'DEF'], ['4', 'GHI'], ['5', 'JKL'], ['6', 'MNO'], ['7', 'PQRS'], ['8', 'TUV'], ['9', 'WXYZ']];
+const Keypad = ({ onKey }) => {
+  const Key = ({ k, l, flat }) => (
+    <View style={{ width: '33.333%', padding: 3 }}>
+      <TO activeOpacity={0.6} onPress={() => onKey(k)} style={{ height: 50, borderRadius: 7, backgroundColor: flat ? 'transparent' : '#fff', alignItems: 'center', justifyContent: 'center', elevation: flat ? 0 : 1 }}>
+        {k === 'del' ? <I name="backspace-outline" size={26} color={D} /> : (<>
+          <Text style={{ fontSize: 24, color: D }}>{k}</Text>
+          {!!l && <Text style={{ fontSize: 9, fontWeight: '700', letterSpacing: 2, color: D, marginTop: -2 }}>{l}</Text>}
+        </>)}
+      </TO>
+    </View>
+  );
+  return (
+    <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#D1D3D9', padding: 5, paddingBottom: 24, flexDirection: 'row', flexWrap: 'wrap' }}>
+      {KEYS.map(([k, l]) => <Key key={k} k={k} l={l} />)}
+      <View style={{ width: '33.333%' }} />
+      <Key k="0" l="" />
+      <Key k="del" l="" flat />
+    </View>
+  );
+};
 function Number_({ navigation }) {
+  const { setOtp } = useCart();
   const [v, setV] = useState('+7');
   const [manual, setManual] = useState(null);
   const [open, setOpen] = useState(false);
+  const [err, setErr] = useState('');
   const country = detectCountry(v, manual);
-  const onText = (x) => setV('+' + x.replace(/\D/g, ''));
+  const onKey = (k) => {
+    setErr('');
+    setV((p) => (k === 'del' ? (p.length > 1 ? p.slice(0, -1) : p) : p.replace(/\D/g, '').length < 15 ? p + k : p));
+  };
+  const next = () => {
+    const n = v.replace(/\D/g, '').length;
+    if (n < 8 || n > 15) { setErr('Enter a valid phone number'); return; }
+    const code = rnd4();
+    setOtp(code);
+    Alert.alert('Verification code', `Demo SMS: your code is ${code}`);
+    navigation.navigate('Verify', { phone: v });
+  };
   return (
     <View style={s.fill}>
       <Head nav={navigation} title="" />
@@ -219,9 +336,10 @@ function Number_({ navigation }) {
           <TO onPress={() => setOpen(true)} style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Text style={{ fontSize: 26 }}>{country ? country.f : '🌐'}</Text><I name="chevron-down" size={16} color={GR} />
           </TO>
-          <TextInput autoFocus keyboardType="phone-pad" value={v} onChangeText={onText} style={{ marginLeft: 12, fontSize: 18, flex: 1 }} />
+          <Text style={{ marginLeft: 12, fontSize: 18, flex: 1 }}>{v}<Text style={{ color: G }}>|</Text></Text>
         </View>
         {country && <Text style={{ color: GR, marginTop: 8 }}>{country.n}</Text>}
+        <Err t={err} />
       </View>
       <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
         <View style={{ flex: 1, backgroundColor: '#00000080', justifyContent: 'flex-end' }}>
@@ -229,7 +347,7 @@ function Number_({ navigation }) {
             <View style={[s.row, { marginBottom: 6 }]}><Text style={{ fontSize: 22, fontWeight: '600' }}>Select country</Text><TO onPress={() => setOpen(false)}><I name="close" size={26} /></TO></View>
             <ScrollView>
               {COUNTRIES.map((x) => (
-                <TO key={x.c} style={s.sheetRow} onPress={() => { setManual(x.c); setV(x.d); setOpen(false); }}>
+                <TO key={x.c} style={s.sheetRow} onPress={() => { setManual(x.c); setV(x.d); setOpen(false); setErr(''); }}>
                   <Text style={{ fontSize: 26 }}>{x.f}</Text>
                   <Text style={{ flex: 1, marginLeft: 14, fontSize: 16 }}>{x.n}</Text>
                   <Text style={{ color: GR, fontSize: 16 }}>{x.d}</Text>
@@ -238,28 +356,72 @@ function Number_({ navigation }) {
           </View>
         </View>
       </Modal>
-      <View style={{ position: 'absolute', right: 25, bottom: 40 }}><Next onPress={() => navigation.navigate('Verify')} /></View>
+      <View style={{ position: 'absolute', right: 25, bottom: 285 }}><Next onPress={next} /></View>
+      <Keypad onKey={onKey} />
     </View>
   );
 }
-function Verify({ navigation }) {
-  const [c, setC] = useState('');
+function Verify({ navigation, route }) {
+  const { otp, setOtp } = useCart();
+  const [c, setC] = useState(''), [err, setErr] = useState(''), [sec, setSec] = useState(30);
+  useEffect(() => { if (sec <= 0) return undefined; const tm = setTimeout(() => setSec((x) => x - 1), 1000); return () => clearTimeout(tm); }, [sec]);
+  const onKey = (k) => { setErr(''); setC((p) => (k === 'del' ? p.slice(0, -1) : p.length < 4 ? p + k : p)); };
+  const resend = () => {
+    if (sec > 0) return;
+    const code = rnd4(); setOtp(code); setC(''); setErr(''); setSec(30);
+    Alert.alert('Verification code', `Demo SMS: your new code is ${code}`);
+  };
+  const next = () => {
+    if (c.length < 4) { setErr('Enter the 4-digit code'); return; }
+    if (c !== otp) { setErr('Wrong code. Please try again'); return; }
+    navigation.navigate('Location');
+  };
   return (
     <View style={s.fill}>
       <Head nav={navigation} title="" />
       <View style={{ padding: 25 }}>
         <Text style={s.big}>Enter your 4-digit code</Text>
+        {!!(route.params && route.params.phone) && <Text style={{ color: GR, marginTop: 8 }}>Code sent to {route.params.phone}</Text>}
         <Text style={[s.lab, { marginTop: 30 }]}>Code</Text>
-        <TextInput autoFocus maxLength={4} keyboardType="number-pad" value={c} onChangeText={setC} placeholder="- - - -" placeholderTextColor={D}
-          style={[s.numRow, { fontSize: 18, letterSpacing: 6, marginTop: 8, paddingVertical: 12 }]} />
+        <View style={[s.numRow, { marginTop: 8 }]}><Text style={{ fontSize: 24, letterSpacing: 10 }}>{[0, 1, 2, 3].map((i) => c[i] || '-').join(' ')}</Text></View>
+        <Err t={err} />
       </View>
-      <View style={{ position: 'absolute', left: 25, right: 25, bottom: 40, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={{ color: G, fontSize: 18 }}>Resend Code</Text><Next onPress={() => navigation.navigate('Location')} />
+      <View style={{ position: 'absolute', left: 25, right: 25, bottom: 285, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <TO onPress={resend}><Text style={{ color: sec > 0 ? GR : G, fontSize: 18 }}>{sec > 0 ? `Resend Code (${sec}s)` : 'Resend Code'}</Text></TO>
+        <Next onPress={next} />
       </View>
+      <Keypad onKey={onKey} />
     </View>
   );
 }
+const ZONES = {
+  Banasree: ['Block A', 'Block B', 'Block C', 'Block D', 'Road 5'],
+  Gulshan: ['Gulshan 1', 'Gulshan 2', 'Baridhara'],
+  Dhanmondi: ['Road 27', 'Road 32', 'Satmasjid Road'],
+  Mirpur: ['Mirpur 1', 'Mirpur 10', 'Mirpur 12'],
+  Uttara: ['Sector 3', 'Sector 7', 'Sector 10'],
+};
+function PickerModal({ visible, title, options, selected, onSelect, onClose }) {
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#00000080', justifyContent: 'flex-end' }}>
+        <View style={[s.sheet, { maxHeight: '70%' }]}>
+          <View style={[s.row, { marginBottom: 6 }]}><Text style={{ fontSize: 22, fontWeight: '600' }}>{title}</Text><TO onPress={onClose}><I name="close" size={26} /></TO></View>
+          <ScrollView>
+            {options.map((o) => (
+              <TO key={o} style={s.sheetRow} onPress={() => { onSelect(o); onClose(); }}>
+                <Text style={{ fontSize: 16, color: o === selected ? G : D, fontWeight: o === selected ? '700' : '400' }}>{o}</Text>
+                {o === selected && <I name="checkmark" size={20} color={G} />}
+              </TO>))}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
 function Location({ navigation }) {
+  const { loc, setLoc } = useCart();
+  const [pk, setPk] = useState(null), [err, setErr] = useState('');
   return (
     <View style={s.fill}>
       <Head nav={navigation} title="" />
@@ -268,52 +430,107 @@ function Location({ navigation }) {
         <Text style={[s.big, { textAlign: 'center', marginTop: 20 }]}>Select Your Location</Text>
         <Text style={{ textAlign: 'center', color: GR, marginTop: 14, marginBottom: 50, lineHeight: 20 }}>Swithch on your location to stay in tune with{'\n'}what’s happening in your area</Text>
         <Text style={s.lab}>Your Zone</Text>
-        <View style={s.sel}><Text style={{ fontSize: 18 }}>Banasree</Text><I name="chevron-down" size={20} color={D} /></View>
+        <TO style={s.sel} onPress={() => setPk('zone')}><Text style={{ fontSize: 18 }}>{loc.zone}</Text><I name="chevron-down" size={20} color={D} /></TO>
         <Text style={[s.lab, { marginTop: 28 }]}>Your Area</Text>
-        <View style={s.sel}><Text style={{ fontSize: 18, color: GR }}>Types of your area</Text><I name="chevron-down" size={20} color={D} /></View>
-        <Btn t="Submit" style={{ marginTop: 40 }} onPress={() => navigation.navigate('Login')} />
+        <TO style={s.sel} onPress={() => setPk('area')}><Text style={{ fontSize: 18, color: loc.area ? D : GR }}>{loc.area || 'Types of your area'}</Text><I name="chevron-down" size={20} color={D} /></TO>
+        <Err t={err} />
+        <Btn t="Submit" style={{ marginTop: 40 }} onPress={() => { if (!loc.area) { setErr('Please select your area'); return; } navigation.navigate('Login'); }} />
       </View>
+      <PickerModal visible={pk === 'zone'} title="Your Zone" options={Object.keys(ZONES)} selected={loc.zone} onSelect={(z) => { setLoc({ zone: z, area: '' }); setErr(''); }} onClose={() => setPk(null)} />
+      <PickerModal visible={pk === 'area'} title="Your Area" options={ZONES[loc.zone]} selected={loc.area} onSelect={(a) => { setLoc({ ...loc, area: a }); setErr(''); }} onClose={() => setPk(null)} />
     </View>
   );
 }
 function Login({ navigation }) {
-  const [sh, setSh] = useState(false);
+  const { account, setProfile } = useCart();
+  const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [er, setEr] = useState({});
+  const submit = () => {
+    const e = {}, em = email.trim();
+    if (!EMAIL_RE.test(em)) e.email = 'Enter a valid email address';
+    if (pw.length < 6) e.pw = 'Password must be at least 6 characters';
+    if (!e.email && !e.pw && account) {
+      if (account.email.toLowerCase() !== em.toLowerCase()) e.email = 'No account with this email. Please sign up';
+      else if (account.password !== pw) e.pw = 'Wrong email or password';
+    }
+    setEr(e);
+    if (e.email || e.pw) return;
+    setProfile((p) => ({ ...p, email: em }));
+    navigation.replace('Main');
+  };
   return (
-    <View style={[s.fill, { padding: 25 }]}>
+    <ScrollView style={s.fill} contentContainerStyle={{ padding: 25, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <View style={{ alignItems: 'center', marginTop: 70 }}><Carrot /></View>
       <Text style={[s.big, { marginTop: 60 }]}>Loging</Text>
       <Text style={{ color: GR, fontSize: 16, marginTop: 10 }}>Enter your emails and password</Text>
-      <Field label="Email" defaultValue="imshuvo97@gmail.com" />
-      <Field label="Password" secureTextEntry={!sh} defaultValue="12345678" />
-      <TO onPress={() => setSh(!sh)} style={{ position: 'absolute', right: 25, top: 355 }}><I name={sh ? 'eye-outline' : 'eye-off-outline'} size={22} color={GR} /></TO>
-      <Text style={{ textAlign: 'right', marginTop: 16 }}>Forgot Password?</Text>
-      <Btn t="Log In" style={{ marginTop: 26 }} onPress={() => navigation.replace('Main')} />
+      <Field label="Email" value={email} onChangeText={(x) => { setEmail(x); setEr({}); }} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="imshuvo97@gmail.com" />
+      <Err t={er.email} />
+      <PField label="Password" value={pw} onChangeText={(x) => { setPw(x); setEr({}); }} error={er.pw} />
+      <TO onPress={() => navigation.navigate('Forgot')} style={{ alignSelf: 'flex-end', marginTop: 16 }}><Text>Forgot Password?</Text></TO>
+      <Btn t="Log In" style={{ marginTop: 26 }} onPress={submit} />
       <Text style={{ textAlign: 'center', marginTop: 24 }}>Don’t have an account? <Text style={{ color: G }} onPress={() => navigation.navigate('Signup')}>Signup</Text></Text>
-    </View>
+    </ScrollView>
   );
 }
 function Signup({ navigation }) {
+  const { setAccount, setProfile } = useCart();
+  const [name, setName] = useState(''), [email, setEmail] = useState(''), [pw, setPw] = useState(''), [er, setEr] = useState({});
+  const okEmail = EMAIL_RE.test(email.trim());
+  const submit = () => {
+    const e = {};
+    if (name.trim().length < 2) e.name = 'Enter your username (at least 2 characters)';
+    if (!okEmail) e.email = 'Enter a valid email address';
+    if (pw.length < 6) e.pw = 'Password must be at least 6 characters';
+    setEr(e);
+    if (e.name || e.email || e.pw) return;
+    setAccount({ email: email.trim(), password: pw });
+    setProfile((p) => ({ ...p, name: name.trim(), email: email.trim() }));
+    navigation.replace('Main');
+  };
   return (
-    <View style={[s.fill, { padding: 25 }]}>
+    <ScrollView style={s.fill} contentContainerStyle={{ padding: 25, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <View style={{ alignItems: 'center', marginTop: 70 }}><Carrot /></View>
       <Text style={[s.big, { marginTop: 40 }]}>Sign Up</Text>
       <Text style={{ color: GR, fontSize: 16, marginTop: 10 }}>Enter your credentials to continue</Text>
-      <Field label="Username" defaultValue="Afsar Hossen" />
-      <Field label="Email" defaultValue="imshuvo97@gmail.com" />
-      <Field label="Password" secureTextEntry defaultValue="12345678" />
+      <Field label="Username" value={name} onChangeText={(x) => { setName(x); setEr({}); }} placeholder="Afsar Hossen" />
+      <Err t={er.name} />
+      <View>
+        <Field label="Email" value={email} onChangeText={(x) => { setEmail(x); setEr({}); }} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="imshuvo97@gmail.com" />
+        {okEmail && <View style={{ position: 'absolute', right: 0, bottom: 12 }}><I name="checkmark" size={22} color={G} /></View>}
+      </View>
+      <Err t={er.email} />
+      <PField label="Password" value={pw} onChangeText={(x) => { setPw(x); setEr({}); }} error={er.pw} />
       <Text style={{ color: GR, marginTop: 18, lineHeight: 20 }}>By continuing you agree to our <Text style={{ color: G }}>Terms of Service</Text> and <Text style={{ color: G }}>Privacy Policy.</Text></Text>
-      <Btn t="Sing Up" style={{ marginTop: 22 }} onPress={() => navigation.replace('Main')} />
+      <Btn t="Sing Up" style={{ marginTop: 22 }} onPress={submit} />
       <Text style={{ textAlign: 'center', marginTop: 20 }}>Already have an account? <Text style={{ color: G }} onPress={() => navigation.navigate('Login')}>Signup</Text></Text>
+    </ScrollView>
+  );
+}
+function Forgot({ navigation }) {
+  const [email, setEmail] = useState(''), [msg, setMsg] = useState(''), [ok, setOk] = useState(false);
+  const send = () => {
+    if (!EMAIL_RE.test(email.trim())) { setOk(false); setMsg('Enter a valid email address'); return; }
+    setOk(true); setMsg(`If an account exists for ${email.trim()}, a reset link has been sent. (Demo: no email is actually sent.)`);
+  };
+  return (
+    <View style={s.fill}>
+      <Head nav={navigation} title="Forgot Password" />
+      <View style={{ padding: 25 }}>
+        <Text style={{ color: GR, fontSize: 16, lineHeight: 22 }}>Enter your email and we will send you a link to reset your password.</Text>
+        <Field label="Email" value={email} onChangeText={(x) => { setEmail(x); setMsg(''); }} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="imshuvo97@gmail.com" />
+        {!!msg && <Text style={{ marginTop: 14, color: ok ? G : '#F3603F', fontWeight: '600', lineHeight: 20 }}>{msg}</Text>}
+        <Btn t="Send Reset Link" style={{ marginTop: 30 }} onPress={send} />
+      </View>
     </View>
   );
 }
 
 /* ---------- main tabs ---------- */
 function Home({ navigation }) {
+  const { loc } = useCart();
   return (
     <ScrollView style={s.fill} nestedScrollEnabled directionalLockEnabled contentContainerStyle={{ paddingTop: 54, paddingBottom: 110 }}>
       <View style={{ alignItems: 'center' }}><Carrot size={30} />
-        <View style={{ flexDirection: 'row', marginTop: 4 }}><I name="location-sharp" size={18} color={GR} /><Text style={{ fontSize: 17, fontWeight: '600', marginLeft: 4 }}>Dhaka, Banassre</Text></View>
+        <View style={{ flexDirection: 'row', marginTop: 4 }}><I name="location-sharp" size={18} color={GR} /><Text style={{ fontSize: 17, fontWeight: '600', marginLeft: 4 }}>Dhaka, {loc.zone}</Text></View>
       </View>
       <TO style={s.search} onPress={() => navigation.navigate('Explore')}><I name="search" size={20} color={D} /><Text style={{ color: GR, marginLeft: 10 }}>Search Store</Text></TO>
       <View style={s.banner}><Text style={{ fontSize: 60 }}>🥗</Text>
@@ -345,17 +562,45 @@ function Explore({ navigation }) {
     </View>
   );
 }
+const FilterBtn = ({ nav }) => {
+  const { filters } = useCart();
+  const n = filters.cats.length + filters.brands.length;
+  return (
+    <TO onPress={() => nav.navigate('Filters')} hitSlop={8}>
+      <I name="options-outline" size={24} />
+      {n > 0 && <View style={{ position: 'absolute', top: -2, right: -2, width: 10, height: 10, borderRadius: 5, backgroundColor: G }} />}
+    </TO>
+  );
+};
+const FilterBar = () => {
+  const { filters, setFilters } = useCart();
+  if (!filters.cats.length && !filters.brands.length) return null;
+  return (
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: 20, marginTop: 8 }}>
+      <Text style={{ color: GR, flex: 1, marginRight: 12 }} numberOfLines={1}>Filters: {[...filters.cats, ...filters.brands].join(', ')}</Text>
+      <TO onPress={() => setFilters({ cats: [], brands: [] })}><Text style={{ color: G, fontWeight: '600' }}>Clear</Text></TO>
+    </View>
+  );
+};
 function Beverages({ navigation, route }) {
+  const { filters } = useCart();
   const { title = 'Beverages', keys = ['coke', 'sprite', 'grape', 'orange', 'cola', 'pepsi'] } = route.params || {};
-  return (<View style={s.fill}><Head nav={navigation} title={title} right={<TO onPress={() => navigation.navigate('Filters')}><I name="options-outline" size={24} /></TO>} />
-    <Grid data={L(...keys)} nav={navigation} /></View>);
+  const list = L(...keys).filter((i) => passFilter(i, filters));
+  return (
+    <View style={s.fill}>
+      <Head nav={navigation} title={title} right={<FilterBtn nav={navigation} />} />
+      <FilterBar />
+      {list.length ? <Grid data={list} nav={navigation} /> : <Text style={{ textAlign: 'center', color: GR, marginTop: 60, fontSize: 16 }}>No products match the selected filters</Text>}
+    </View>
+  );
 }
 function Search({ navigation }) {
+  const { filters } = useCart();
   const [q, setQ] = useState('');
   const catOf = {};
   cats.forEach((c) => c.k.forEach((k) => { catOf[k] = (catOf[k] || '') + ' ' + c.n.replace('\n', ' '); }));
   const w = q.trim().toLowerCase();
-  const res = Object.values(P).filter((i) => !w || `${i.n} ${i.id} ${catOf[i.id] || ''}`.toLowerCase().includes(w));
+  const res = Object.values(P).filter((i) => (!w || `${i.n} ${i.id} ${catOf[i.id] || ''} ${(META[i.id] || {}).c || ''}`.toLowerCase().includes(w)) && passFilter(i, filters));
   return (
     <View style={[s.fill, { paddingTop: 50 }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16 }}>
@@ -363,8 +608,9 @@ function Search({ navigation }) {
         <View style={[s.search, { flex: 1, marginHorizontal: 0, marginTop: 0 }]}><I name="search" size={20} />
           <TextInput autoFocus value={q} onChangeText={setQ} placeholder="Search Store" placeholderTextColor={GR} style={{ flex: 1, marginLeft: 10 }} />
           {!!q && <TO onPress={() => setQ('')}><I name="close-circle" size={18} color={GR} /></TO>}</View>
-        <TO onPress={() => navigation.navigate('Filters')} style={{ marginLeft: 14 }}><I name="options-outline" size={24} /></TO>
+        <View style={{ marginLeft: 14 }}><FilterBtn nav={navigation} /></View>
       </View>
+      <FilterBar />
       {res.length ? <Grid data={res} nav={navigation} /> : <Text style={{ textAlign: 'center', color: GR, marginTop: 60, fontSize: 16 }}>No products found</Text>}
     </View>
   );
@@ -512,18 +758,20 @@ function Cart({ navigation }) {
   );
 }
 function Fav({ navigation }) {
-  const { add } = useCart();
+  const { add, favs } = useCart();
+  const data = favs.map((id) => P[id]).filter(Boolean);
   return (
     <View style={s.fill}>
       <Head nav={navigation} title="Favorurite" left={null} />
-      <FlatList data={L('sprite', 'coke', 'grape', 'cola', 'pepsi')} keyExtractor={(i) => i.id} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 170 }}
+      <FlatList data={data} keyExtractor={(i) => i.id} contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 170 }}
+        ListEmptyComponent={<Text style={{ textAlign: 'center', color: GR, marginTop: 80, fontSize: 16, lineHeight: 24 }}>No favourites yet.{'\n'}Tap the heart on a product to add it here.</Text>}
         renderItem={({ item }) => (
           <TO onPress={() => navigation.navigate('Detail', { it: item })} style={[s.cartRow, { alignItems: 'center', paddingVertical: 16 }]}>
             <Text style={{ fontSize: 40, width: 60 }}>{item.e}</Text>
             <View style={{ flex: 1 }}><Text style={s.cn}>{item.n}</Text><Text style={s.cu}>{item.u}</Text></View>
             <Text style={[s.price, { marginRight: 10 }]}>${item.p.toFixed(2)}</Text><I name="chevron-forward" size={18} />
           </TO>)} />
-      <View style={{ position: 'absolute', left: 20, right: 20, bottom: 88 }}><Btn t="Add All To Cart" onPress={() => { L('sprite', 'coke', 'grape', 'cola', 'pepsi').forEach((i) => add(i, 1)); navigation.navigate('Cart'); }} /></View>
+      {data.length > 0 && <View style={{ position: 'absolute', left: 20, right: 20, bottom: 88 }}><Btn t="Add All To Cart" onPress={() => { data.forEach((i) => add(i, 1, true)); navigation.navigate('Cart'); }} /></View>}
     </View>
   );
 }
@@ -630,17 +878,30 @@ function AccountPage({ navigation, route }) {
 
 /* ---------- detail / filters / results ---------- */
 function Detail({ navigation, route }) {
-  const it = route.params.it, [q, setQ] = useState(1), [fav, setFav] = useState(false);
-  const { add } = useCart();
+  const it = route.params.it, [q, setQ] = useState(1);
+  const [o, setO] = useState({ d: true, n: false, r: false });
+  const { add, favs, toggleFav, ratings, setRating } = useCart();
+  const fav = favs.includes(it.id), rating = ratings[it.id] === undefined ? 5 : ratings[it.id], nut = NUT[it.id];
+  const tog = (k) => setO({ ...o, [k]: !o[k] });
+  const share = async () => { try { await Share.share({ message: `${it.n} (${it.u.split(',')[0]}) for $${it.p.toFixed(2)} on nectar` }); } catch (e) { /* closed */ } };
+  const Stars = ({ size, onPick }) => (
+    <View style={{ flexDirection: 'row' }}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <TO key={n} disabled={!onPick} onPress={() => onPick && onPick(n)} hitSlop={4}><I name={n <= rating ? 'star' : 'star-outline'} size={size} color="#F3603F" style={{ marginRight: 2 }} /></TO>))}
+    </View>
+  );
   return (
-    <View style={s.fill}>
+    <ScrollView style={s.fill} contentContainerStyle={{ paddingBottom: 30 }} showsVerticalScrollIndicator={false}>
       <View style={{ backgroundColor: BG, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, height: 320, justifyContent: 'center', alignItems: 'center' }}>
-        <View style={[s.head, { position: 'absolute', top: 40, left: 0, right: 0 }]}><TO onPress={() => navigation.goBack()}><I name="chevron-back" size={26} /></TO><I name="share-outline" size={24} /></View>
+        <View style={[s.head, { position: 'absolute', top: 40, left: 0, right: 0 }]}>
+          <TO onPress={() => navigation.goBack()}><I name="chevron-back" size={26} /></TO>
+          <TO onPress={share} hitSlop={8}><I name="share-outline" size={24} /></TO>
+        </View>
         <Text style={{ fontSize: 150 }}>{it.e}</Text>
       </View>
       <View style={{ padding: 22 }}>
         <View style={s.row}><View><Text style={{ fontSize: 24, fontWeight: '700' }}>{it.n}</Text><Text style={{ color: GR, marginTop: 4 }}>{it.u}</Text></View>
-          <TO onPress={() => setFav(!fav)}><I name={fav ? 'heart' : 'heart-outline'} size={26} color={fav ? '#F3603F' : GR} /></TO></View>
+          <TO onPress={() => toggleFav(it.id)} hitSlop={8}><I name={fav ? 'heart' : 'heart-outline'} size={26} color={fav ? '#F3603F' : GR} /></TO></View>
         <View style={[s.row, { marginTop: 22 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <TO onPress={() => setQ(Math.max(1, q - 1))}><I name="remove" size={26} color={GR} /></TO>
@@ -649,31 +910,60 @@ function Detail({ navigation, route }) {
           </View>
           <Text style={{ fontSize: 24, fontWeight: '700' }}>${(it.p * q).toFixed(2)}</Text>
         </View>
-        <View style={s.dRow}><View style={s.row}><Text style={s.dT}>Product Detail</Text><I name="chevron-down" size={18} /></View>
-          <Text style={{ color: GR, fontSize: 12, lineHeight: 18, marginTop: 8 }}>Apples Are Nutritious. Apples May Be Good For Weight Loss. Apples May Be Good For Your Heart. As Part Of A Healtful And Varied Diet.</Text></View>
-        <View style={[s.dRow, s.row]}><Text style={s.dT}>Nutritions</Text><I name="chevron-forward" size={18} /></View>
-        <View style={[s.dRow, s.row, { borderBottomWidth: 0 }]}><Text style={s.dT}>Review</Text><Text style={{ color: '#F3603F', letterSpacing: 2 }}>★★★★★ ›</Text></View>
-        <Btn t="Add To Basket" style={{ marginTop: 8 }} onPress={() => { add(it, q); navigation.navigate('Main', { screen: 'Cart' }); }} />
+        <View style={s.dRow}>
+          <TO onPress={() => tog('d')} style={s.row}><Text style={s.dT}>Product Detail</Text><I name={o.d ? 'chevron-down' : 'chevron-forward'} size={18} /></TO>
+          {o.d && <Text style={{ color: GR, fontSize: 12, lineHeight: 18, marginTop: 8 }}>{descOf(it)}</Text>}
+        </View>
+        <View style={s.dRow}>
+          <TO onPress={() => tog('n')} style={s.row}>
+            <Text style={s.dT}>Nutritions</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View style={{ backgroundColor: BG, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 2, marginRight: 8 }}><Text style={{ fontSize: 10, color: GR }}>100gr</Text></View>
+              <I name={o.n ? 'chevron-down' : 'chevron-forward'} size={18} />
+            </View>
+          </TO>
+          {o.n && (nut ? (
+            <View style={{ marginTop: 10 }}>
+              {[['Calories', `${nut[0]} kcal`], ['Fat', `${nut[1]} g`], ['Carbs', `${nut[2]} g`], ['Protein', `${nut[3]} g`]].map(([a, b]) => (
+                <View key={a} style={[s.row, { paddingVertical: 5 }]}><Text style={{ color: GR }}>{a}</Text><Text style={{ fontWeight: '600' }}>{b}</Text></View>))}
+              <Text style={{ color: GR, fontSize: 11, marginTop: 4 }}>Approximate values per 100 g</Text>
+            </View>
+          ) : <Text style={{ color: GR, fontSize: 12, marginTop: 8 }}>Nutrition information is not available for this product.</Text>)}
+        </View>
+        <View style={[s.dRow, { borderBottomWidth: 0 }]}>
+          <TO onPress={() => tog('r')} style={s.row}>
+            <Text style={s.dT}>Review</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}><Stars size={14} /><I name={o.r ? 'chevron-down' : 'chevron-forward'} size={18} /></View>
+          </TO>
+          {o.r && (
+            <View style={{ marginTop: 12, alignItems: 'center' }}>
+              <Text style={{ color: GR, marginBottom: 8 }}>Tap a star to rate this product</Text>
+              <Stars size={34} onPick={(n) => setRating(it.id, n)} />
+            </View>)}
+        </View>
+        <Btn t="Add To Basket" style={{ marginTop: 8 }} onPress={() => { add(it, q, true); navigation.navigate('Main', { screen: 'Cart' }); }} />
       </View>
-    </View>
+    </ScrollView>
   );
 }
 function Filters({ navigation }) {
-  const [sel, setSel] = useState({ Eggs: 1, Cocola: 1 });
-  const Group = ({ title, items }) => (<>
+  const { filters, setFilters } = useCart();
+  const [cs, setCs] = useState(filters.cats), [bs, setBs] = useState(filters.brands);
+  const tg = (arr, set, x) => set(arr.includes(x) ? arr.filter((y) => y !== x) : [...arr, x]);
+  const Group = ({ title, items, sel, set }) => (<>
     <Text style={{ fontSize: 24, fontWeight: '600', marginTop: 20, marginBottom: 10 }}>{title}</Text>
     {items.map((x) => (
-      <TO key={x} style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }} onPress={() => setSel({ ...sel, [x]: !sel[x] })}>
-        <View style={[s.chk, sel[x] && { backgroundColor: G, borderColor: G }]}>{sel[x] && <I name="checkmark" size={16} color="#fff" />}</View>
-        <Text style={{ marginLeft: 14, fontSize: 16, color: sel[x] ? G : D }}>{x}</Text></TO>))}
+      <TO key={x} style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 10 }} onPress={() => tg(sel, set, x)}>
+        <View style={[s.chk, sel.includes(x) && { backgroundColor: G, borderColor: G }]}>{sel.includes(x) && <I name="checkmark" size={16} color="#fff" />}</View>
+        <Text style={{ marginLeft: 14, fontSize: 16, color: sel.includes(x) ? G : D }}>{x}</Text></TO>))}
   </>);
   return (
     <View style={s.fill}>
-      <Head nav={navigation} title="Filters" left="close" />
+      <Head nav={navigation} title="Filters" left="close" right={<TO onPress={() => { setCs([]); setBs([]); }}><Text style={{ color: G, fontWeight: '600' }}>Reset</Text></TO>} />
       <View style={{ flex: 1, backgroundColor: BG, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 24 }}>
-        <Group title="Categories" items={['Eggs', 'Noodles & Pasta', 'Chips & Crisps', 'Fast Food']} />
-        <Group title="Brand" items={['Individual Collection', 'Cocola', 'Ifad', 'Kazi Farmas']} />
-        <Btn t="Apply Filter" style={{ position: 'absolute', left: 24, right: 24, bottom: 30 }} onPress={() => navigation.goBack()} />
+        <Group title="Categories" items={['Eggs', 'Noodles & Pasta', 'Chips & Crisps', 'Fast Food']} sel={cs} set={setCs} />
+        <Group title="Brand" items={['Individual Collection', 'Cocola', 'Ifad', 'Kazi Farmas']} sel={bs} set={setBs} />
+        <Btn t="Apply Filter" style={{ position: 'absolute', left: 24, right: 24, bottom: 30 }} onPress={() => { setFilters({ cats: cs, brands: bs }); navigation.goBack(); }} />
       </View>
     </View>
   );
@@ -711,7 +1001,7 @@ const St = createNativeStackNavigator();
 export default function App() {
   return (
     <CartProvider>
-    <NavigationContainer>
+    <NavigationContainer ref={navRef}>
       <St.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#fff' } }}>
         <St.Screen name="Splash" component={Splash} />
         <St.Screen name="Onboarding" component={Onboarding} />
@@ -721,6 +1011,7 @@ export default function App() {
         <St.Screen name="Location" component={Location} />
         <St.Screen name="Login" component={Login} />
         <St.Screen name="Signup" component={Signup} />
+        <St.Screen name="Forgot" component={Forgot} />
         <St.Screen name="Main" component={Tabs} />
         <St.Screen name="Detail" component={Detail} />
         <St.Screen name="Beverages" component={Beverages} />
