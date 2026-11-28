@@ -4,6 +4,7 @@ import { NavigationContainer, useIsFocused, createNavigationContainerRef } from 
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons as I, MaterialCommunityIcons as MCI } from '@expo/vector-icons';
+import { api, setToken, loadToken } from './api';
 
 const navRef = createNavigationContainerRef();
 const G = '#6BB07C', D = '#181725', GR = '#7C7C7C', BG = '#F2F3F2', BR = '#E2E2E2';
@@ -88,6 +89,7 @@ const NUT = { // per 100 g: kcal, fat g, carbs g, protein g (approximate)
   eggred: [143, 9.5, 0.7, 12.6], eggwhite: [143, 9.5, 0.7, 12.6],
 };
 const L = (...k) => k.map((x) => P[x]);
+const userToProfile = (u) => ({ name: u.name, email: u.email, phone: u.phone || '', av: u.av || '🧑', bg: u.bg || '#BFE0F0' });
 const cats = [
   { n: 'Frash Fruits\n& Vegetable', e: '🧺', c: '#EEF7F1', b: '#CDE6D5', k: ['banana', 'apple', 'tomato', 'broccoli', 'carrot', 'potato', 'grapes', 'orangef', 'pepper', 'ginger'] },
   { n: 'Cooking Oil\n& Ghee', e: '🫒', c: '#FEF6ED', b: '#F8DFC3', k: ['olive', 'sunflower', 'ghee', 'coconut'] },
@@ -128,7 +130,6 @@ function CartProvider({ children }) {
   };
   const removePromo = () => { setPromo(0); setPromoCode(''); };
   const [profile, setProfile] = useState({ name: 'Afsar Hossen', email: 'Imshuvo97@gmail.com', phone: '+7 700 000 00 00', av: '🧑', bg: '#BFE0F0' });
-  const [account, setAccount] = useState(null);
   const [otp, setOtp] = useState('');
   const [favs, setFavs] = useState(['sprite', 'coke', 'grape', 'cola', 'pepsi']);
   const toggleFav = (id) => setFavs((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -148,7 +149,7 @@ function CartProvider({ children }) {
   };
   const openCart = () => { setToast(null); if (navRef.isReady()) navRef.navigate('Main', { screen: 'Cart' }); };
   return (
-    <CartCtx.Provider value={{ items, setItems, add, promo, promoCode, applyPromo, removePromo, cards, pay, setPay, addCard, removeCard, delivery, setDelivery, profile, setProfile, account, setAccount, otp, setOtp, favs, toggleFav, ratings, setRating, filters, setFilters, loc, setLoc }}>
+    <CartCtx.Provider value={{ items, setItems, add, promo, promoCode, applyPromo, removePromo, cards, pay, setPay, addCard, removeCard, delivery, setDelivery, profile, setProfile, otp, setOtp, favs, toggleFav, ratings, setRating, filters, setFilters, loc, setLoc }}>
       <View style={{ flex: 1 }}>
         {children}
         {!!toast && (
@@ -165,8 +166,8 @@ function CartProvider({ children }) {
 }
 
 /* ---------- small components ---------- */
-const Btn = ({ t, onPress, style, tc }) => (
-  <TO style={[s.btn, style]} onPress={onPress}><Text style={[s.btnT, tc && { color: tc }]}>{t}</Text></TO>
+const Btn = ({ t, onPress, style, tc, dis }) => (
+  <TO style={[s.btn, style, dis && { opacity: 0.6 }]} onPress={dis ? undefined : onPress} disabled={dis}><Text style={[s.btnT, tc && { color: tc }]}>{t}</Text></TO>
 );
 const Plus = ({ onPress, size = 46 }) => (
   <TO onPress={onPress} style={[s.plus, { width: size, height: size }]}><I name="add" size={size * 0.5} color="#fff" /></TO>
@@ -220,7 +221,23 @@ const Logo = ({ size = 1 }) => (
   </View>
 );
 function Splash({ navigation }) {
-  useEffect(() => { const t = setTimeout(() => navigation.replace('Onboarding'), 2500); return () => clearTimeout(t); }, []);
+  const { setProfile } = useCart();
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const minWait = new Promise((r) => setTimeout(r, 2000));
+      let user = null;
+      try {
+        if (await loadToken()) user = (await api.me()).user;
+      } catch (e) {
+        if (e.status === 401) await setToken(null); // saved session expired
+      }
+      await minWait;
+      if (!alive) return;
+      if (user) { setProfile(userToProfile(user)); navigation.replace('Main'); } else navigation.replace('Onboarding');
+    })();
+    return () => { alive = false; };
+  }, []);
   return (
     <View style={[s.fill, { backgroundColor: G, alignItems: 'center', justifyContent: 'center' }]}>
       <Logo />
@@ -442,20 +459,25 @@ function Location({ navigation }) {
   );
 }
 function Login({ navigation }) {
-  const { account, setProfile } = useCart();
-  const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [er, setEr] = useState({});
-  const submit = () => {
+  const { setProfile } = useCart();
+  const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [er, setEr] = useState({}), [busy, setBusy] = useState(false);
+  const submit = async () => {
     const e = {}, em = email.trim();
     if (!EMAIL_RE.test(em)) e.email = 'Enter a valid email address';
     if (pw.length < 6) e.pw = 'Password must be at least 6 characters';
-    if (!e.email && !e.pw && account) {
-      if (account.email.toLowerCase() !== em.toLowerCase()) e.email = 'No account with this email. Please sign up';
-      else if (account.password !== pw) e.pw = 'Wrong email or password';
-    }
     setEr(e);
     if (e.email || e.pw) return;
-    setProfile((p) => ({ ...p, email: em }));
-    navigation.replace('Main');
+    setBusy(true);
+    try {
+      const { token, user } = await api.login({ email: em, password: pw });
+      await setToken(token);
+      setProfile(userToProfile(user));
+      navigation.replace('Main');
+    } catch (x) {
+      setEr(x.fields || { form: x.message });
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <ScrollView style={s.fill} contentContainerStyle={{ padding: 25, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
@@ -466,25 +488,34 @@ function Login({ navigation }) {
       <Err t={er.email} />
       <PField label="Password" value={pw} onChangeText={(x) => { setPw(x); setEr({}); }} error={er.pw} />
       <TO onPress={() => navigation.navigate('Forgot')} style={{ alignSelf: 'flex-end', marginTop: 16 }}><Text>Forgot Password?</Text></TO>
-      <Btn t="Log In" style={{ marginTop: 26 }} onPress={submit} />
+      <Btn t={busy ? 'Please wait…' : 'Log In'} dis={busy} style={{ marginTop: 26 }} onPress={submit} />
+      <Err t={er.form} />
       <Text style={{ textAlign: 'center', marginTop: 24 }}>Don’t have an account? <Text style={{ color: G }} onPress={() => navigation.navigate('Signup')}>Signup</Text></Text>
     </ScrollView>
   );
 }
 function Signup({ navigation }) {
-  const { setAccount, setProfile } = useCart();
-  const [name, setName] = useState(''), [email, setEmail] = useState(''), [pw, setPw] = useState(''), [er, setEr] = useState({});
+  const { setProfile } = useCart();
+  const [name, setName] = useState(''), [email, setEmail] = useState(''), [pw, setPw] = useState(''), [er, setEr] = useState({}), [busy, setBusy] = useState(false);
   const okEmail = EMAIL_RE.test(email.trim());
-  const submit = () => {
+  const submit = async () => {
     const e = {};
     if (name.trim().length < 2) e.name = 'Enter your username (at least 2 characters)';
     if (!okEmail) e.email = 'Enter a valid email address';
     if (pw.length < 6) e.pw = 'Password must be at least 6 characters';
     setEr(e);
     if (e.name || e.email || e.pw) return;
-    setAccount({ email: email.trim(), password: pw });
-    setProfile((p) => ({ ...p, name: name.trim(), email: email.trim() }));
-    navigation.replace('Main');
+    setBusy(true);
+    try {
+      const { token, user } = await api.register({ name: name.trim(), email: email.trim(), password: pw });
+      await setToken(token);
+      setProfile(userToProfile(user));
+      navigation.replace('Main');
+    } catch (x) {
+      setEr(x.fields || { form: x.message });
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <ScrollView style={s.fill} contentContainerStyle={{ padding: 25, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
@@ -500,16 +531,18 @@ function Signup({ navigation }) {
       <Err t={er.email} />
       <PField label="Password" value={pw} onChangeText={(x) => { setPw(x); setEr({}); }} error={er.pw} />
       <Text style={{ color: GR, marginTop: 18, lineHeight: 20 }}>By continuing you agree to our <Text style={{ color: G }}>Terms of Service</Text> and <Text style={{ color: G }}>Privacy Policy.</Text></Text>
-      <Btn t="Sing Up" style={{ marginTop: 22 }} onPress={submit} />
+      <Btn t={busy ? 'Please wait…' : 'Sing Up'} dis={busy} style={{ marginTop: 22 }} onPress={submit} />
+      <Err t={er.form} />
       <Text style={{ textAlign: 'center', marginTop: 20 }}>Already have an account? <Text style={{ color: G }} onPress={() => navigation.navigate('Login')}>Signup</Text></Text>
     </ScrollView>
   );
 }
 function Forgot({ navigation }) {
-  const [email, setEmail] = useState(''), [msg, setMsg] = useState(''), [ok, setOk] = useState(false);
-  const send = () => {
+  const [email, setEmail] = useState(''), [msg, setMsg] = useState(''), [ok, setOk] = useState(false), [busy, setBusy] = useState(false);
+  const send = async () => {
     if (!EMAIL_RE.test(email.trim())) { setOk(false); setMsg('Enter a valid email address'); return; }
-    setOk(true); setMsg(`If an account exists for ${email.trim()}, a reset link has been sent. (Demo: no email is actually sent.)`);
+    setBusy(true);
+    try { const r = await api.forgot(email.trim()); setOk(true); setMsg(r.message); } catch (x) { setOk(false); setMsg(x.message); } finally { setBusy(false); }
   };
   return (
     <View style={s.fill}>
@@ -518,7 +551,7 @@ function Forgot({ navigation }) {
         <Text style={{ color: GR, fontSize: 16, lineHeight: 22 }}>Enter your email and we will send you a link to reset your password.</Text>
         <Field label="Email" value={email} onChangeText={(x) => { setEmail(x); setMsg(''); }} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} placeholder="imshuvo97@gmail.com" />
         {!!msg && <Text style={{ marginTop: 14, color: ok ? G : '#F3603F', fontWeight: '600', lineHeight: 20 }}>{msg}</Text>}
-        <Btn t="Send Reset Link" style={{ marginTop: 30 }} onPress={send} />
+        <Btn t={busy ? 'Please wait…' : 'Send Reset Link'} dis={busy} style={{ marginTop: 30 }} onPress={send} />
       </View>
     </View>
   );
@@ -786,7 +819,7 @@ function Account({ navigation }) {
       </TO>
       {rows.map(([ic, t]) => (
         <TO key={t} style={s.acRow} onPress={() => navigation.navigate('AccountPage', { kind: t })}><I name={ic} size={22} /><Text style={{ flex: 1, marginLeft: 18, fontSize: 16, fontWeight: '600' }}>{t}</Text><I name="chevron-forward" size={18} /></TO>))}
-      <TO style={s.logout} onPress={() => navigation.getParent().replace('Login')}><I name="log-out-outline" size={22} color={G} /><Text style={{ color: G, fontSize: 18, fontWeight: '600', flex: 1, textAlign: 'center', marginRight: 22 }}>Log Out</Text></TO>
+      <TO style={s.logout} onPress={async () => { try { await api.logout(); } catch (e) { /* offline: still log out locally */ } await setToken(null); navigation.getParent().replace('Login'); }}><I name="log-out-outline" size={22} color={G} /><Text style={{ color: G, fontSize: 18, fontWeight: '600', flex: 1, textAlign: 'center', marginRight: 22 }}>Log Out</Text></TO>
     </ScrollView>
   );
 }
@@ -809,7 +842,7 @@ function AccountPage({ navigation, route }) {
   const { promoCode, applyPromo, removePromo, cards, pay, setPay, addCard, removeCard, profile, setProfile } = useCart();
   const [showForm, setShowForm] = useState(false), [pmOk, setPmOk] = useState(true);
   const [name, setName] = useState(profile.name), [email, setEmail] = useState(profile.email), [phone, setPhone] = useState(profile.phone);
-  const [av, setAv] = useState(profile.av), [bg, setBg] = useState(profile.bg), [err, setErr] = useState('');
+  const [av, setAv] = useState(profile.av), [bg, setBg] = useState(profile.bg), [err, setErr] = useState(''), [saving, setSaving] = useState(false);
   const [addrs, setAddrs] = useState(['Dhaka, Banassre, Road 5', 'Almaty, Abay Ave 10']), [selA, setSelA] = useState(0), [newA, setNewA] = useState('');
   const [code, setCode] = useState(''), [msg, setMsg] = useState(promoCode ? `Promo ${promoCode} is active` : '');
   const [nt, setNt] = useState({ 'Order updates': true, 'Offers & promotions': true, 'New products': false });
@@ -840,9 +873,13 @@ function AccountPage({ navigation, route }) {
     <Field label="Email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
     <Field label="Phone" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
     {!!err && <Text style={{ color: '#F3603F', marginTop: 12 }}>{err}</Text>}
-    <Btn t="Save" style={{ marginTop: 30 }} onPress={() => {
+    <Btn t={saving ? 'Saving…' : 'Save'} dis={saving} style={{ marginTop: 30 }} onPress={async () => {
       if (!name.trim()) { setErr('Name cannot be empty'); return; }
-      setProfile({ name: name.trim(), email: email.trim(), phone: phone.trim(), av, bg }); navigation.goBack();
+      setSaving(true);
+      try {
+        const { user } = await api.updateMe({ name: name.trim(), email: email.trim(), phone: phone.trim(), av, bg });
+        setProfile(userToProfile(user)); navigation.goBack();
+      } catch (x) { setErr(x.message); } finally { setSaving(false); }
     }} /></View>);
   if (kind === 'Delivery Address') body = (<View>
     {addrs.map((a, i) => (<TO key={a} style={s.acRow} onPress={() => setSelA(i)}><Radio on={selA === i} /><Text style={{ marginLeft: 16, fontSize: 16, flex: 1 }}>{a}</Text></TO>))}

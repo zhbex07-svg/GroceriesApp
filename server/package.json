@@ -1,0 +1,12 @@
+{
+  "name": "groceries-server",
+  "version": "1.0.0",
+  "description": "Tiny auth API for the GroceriesApp (no dependencies, Node 18+)",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node --watch index.js"
+  },
+  "engines": { "node": ">=18" },
+  "private": true
+}

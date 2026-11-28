@@ -1,0 +1,3 @@
+# local user database and temp file (never commit real user data)
+data.json
+data.json.tmp
