@@ -685,11 +685,20 @@ function CardForm({ onSave, onCancel }) {
 function Checkout({ visible, onClose, onLeave, sub, navigation }) {
   const c = useCart();
   const [step, setStep] = useState('main');
+  const [busy, setBusy] = useState(false), [orderErr, setOrderErr] = useState('');
   const dOpt = DELIVERY.find((d) => d.id === c.delivery) || DELIVERY[0];
   const total = sub * (1 - c.promo) + dOpt.fee;
   const card = c.cards.find((x) => x.id === c.pay);
   const payLabel = card ? `${card.brand} •••• ${card.last4}` : 'Cash on delivery';
-  const close = () => { setStep('main'); onClose(); };
+  const close = () => { setStep('main'); setOrderErr(''); onClose(); };
+  const placeOrder = async () => {
+    if (!sub || busy) return;
+    setBusy(true); setOrderErr('');
+    try {
+      await api.createOrder({ items: c.items.map(({ id, n, u, e, p, q }) => ({ id, n, u, e, p, q })), delivery: c.delivery, promo: c.promoCode, payment: payLabel });
+      c.setItems([]); c.removePromo(); close(); navigation.navigate('OrderOk');
+    } catch (x) { setOrderErr(x.message); } finally { setBusy(false); }
+  };
   const back = () => setStep('main');
   const titles = { main: 'Checkout', delivery: 'Delivery', payment: 'Payment' };
   const leaveTo = (name, params) => { onLeave(); close(); navigation.navigate(name, params); };
@@ -716,7 +725,8 @@ function Checkout({ visible, onClose, onLeave, sub, navigation }) {
               {dOpt.fee > 0 && <View style={s.sheetRow}><Text style={{ color: GR, fontSize: 16 }}>Delivery fee</Text><Text style={{ fontSize: 14 }}>${dOpt.fee.toFixed(2)}</Text></View>}
               <View style={s.sheetRow}><Text style={{ fontSize: 16, fontWeight: '700' }}>Total Cost</Text><Text style={{ fontSize: 16, fontWeight: '700' }}>${total.toFixed(2)}</Text></View>
               <Text style={{ fontSize: 12, color: GR, marginVertical: 18 }}>By placing an order you agree to our <Text style={{ color: D }}>Terms</Text> And <Text style={{ color: D }}>Conditions</Text></Text>
-              <Btn t="Place Order" onPress={() => { if (!sub) return; c.setItems([]); c.removePromo(); close(); navigation.navigate('OrderOk'); }} />
+              {!!orderErr && <Text style={{ color: '#E2231A', marginBottom: 12 }}>{orderErr}</Text>}
+              <Btn t={busy ? 'Placing order...' : 'Place Order'} onPress={placeOrder} />
             </View>)}
             {step === 'delivery' && DELIVERY.map((d) => (
               <TO key={d.id} style={s.sheetRow} onPress={() => { c.setDelivery(d.id); back(); }}>
@@ -848,14 +858,27 @@ function AccountPage({ navigation, route }) {
   const [nt, setNt] = useState({ 'Order updates': true, 'Offers & promotions': true, 'New products': false });
   const [open, setOpen] = useState(-1);
   const faq = [['How fast is delivery?', 'We deliver groceries in as fast as one hour.'], ['How can I pay?', 'By card or cash on delivery.'], ['Can I cancel an order?', 'Yes, before it is handed to the courier.']];
-  const orders = [['#10234', '23 Nov 2026', 18.97, 'Delivered'], ['#10198', '15 Nov 2026', 42.5, 'Delivered'], ['#10177', '09 Nov 2026', 12.3, 'Failed']];
+  const [orders, setOrders] = useState([]), [ordLoading, setOrdLoading] = useState(kind === 'Orders'), [ordErr, setOrdErr] = useState('');
+  const loadOrders = async () => {
+    setOrdLoading(true); setOrdErr('');
+    try { setOrders((await api.getOrders()).orders); } catch (x) { setOrdErr(x.message); } finally { setOrdLoading(false); }
+  };
+  useEffect(() => { if (kind === 'Orders') loadOrders(); }, [kind]);
   const Radio = RadioDot;
   let body = null;
-  if (kind === 'Orders') body = orders.map(([id, d, tt, st]) => (
-    <TO key={id} style={s.acRow} onPress={() => st === 'Failed' && navigation.navigate('OrderFail')}>
-      <View style={{ flex: 1 }}><Text style={s.cn}>Order {id}</Text><Text style={s.cu}>{d}</Text></View>
-      <View style={{ alignItems: 'flex-end' }}><Text style={s.price}>${tt.toFixed(2)}</Text><Text style={{ color: st === 'Failed' ? '#F3603F' : G, fontWeight: '600' }}>{st}</Text></View>
-    </TO>));
+  if (kind === 'Orders') {
+    if (ordLoading) body = <Text style={{ textAlign: 'center', color: GR, marginTop: 60, fontSize: 16 }}>Loading orders...</Text>;
+    else if (ordErr) body = (<View style={{ paddingHorizontal: 25, marginTop: 40 }}><Text style={{ color: '#E2231A', textAlign: 'center', marginBottom: 20 }}>{ordErr}</Text><Btn t="Try again" onPress={loadOrders} /></View>);
+    else if (!orders.length) body = <Text style={{ textAlign: 'center', color: GR, marginTop: 60, fontSize: 16 }}>You have no orders yet</Text>;
+    else body = orders.map((o) => (
+      <TO key={o.id} style={s.acRow} onPress={() => o.status === 'Failed' && navigation.navigate('OrderFail')}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.cn}>Order #{o.number}</Text>
+          <Text style={s.cu}>{new Date(o.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} · {o.items.reduce((a, i) => a + i.q, 0)} items</Text>
+        </View>
+        <View style={{ alignItems: 'flex-end' }}><Text style={s.price}>${o.total.toFixed(2)}</Text><Text style={{ color: o.status === 'Failed' ? '#F3603F' : o.status === 'Processing' ? '#E5A500' : G, fontWeight: '600' }}>{o.status}</Text></View>
+      </TO>));
+  }
   if (kind === 'My Details') body = (<View style={{ paddingHorizontal: 25, paddingBottom: 40 }}>
     <View style={{ alignItems: 'center', marginTop: 10 }}>
       <View style={[s.ava, { width: 110, height: 110, borderRadius: 40, backgroundColor: bg }]}><Text style={{ fontSize: 60 }}>{av}</Text></View>
@@ -1013,7 +1036,7 @@ function OrderOk({ navigation }) {
         <Text style={[s.big, { textAlign: 'center', marginTop: 50 }]}>Your Order has been{'\n'}accepted</Text>
         <Text style={{ color: GR, textAlign: 'center', marginTop: 14, lineHeight: 20 }}>Your items has been placcd and is on{'\n'}it’s way to being processed</Text>
       </View>
-      <Btn t="Track Order" onPress={() => navigation.navigate('Main')} />
+      <Btn t="Track Order" onPress={() => navigation.navigate('AccountPage', { kind: 'Orders' })} />
       <Text style={{ textAlign: 'center', marginTop: 24, fontSize: 16, fontWeight: '600' }} onPress={() => navigation.navigate('Main')}>Back to home</Text>
     </View>
   );

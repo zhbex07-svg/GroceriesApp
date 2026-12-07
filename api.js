@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 // - Android emulator: 10.0.2.2 is the computer itself.
 // - iOS simulator: localhost works.
 // - Real phone (Expo Go): put your computer's Wi-Fi IP here, e.g. '192.168.1.5'. Phone and computer must be on the same Wi-Fi.
-const LAN_IP = '';
+const LAN_IP = 'localhost';
 const HOST = LAN_IP || (Platform.OS === 'android' ? '10.0.2.2' : 'localhost');
 export const BASE_URL = `http://${HOST}:4000/api`;
 
@@ -56,5 +56,7 @@ export const api = {
   me: () => request('/auth/me', { auth: true }),
   updateMe: (patch) => request('/auth/me', { method: 'PATCH', body: patch, auth: true }),
   logout: () => request('/auth/logout', { method: 'POST', auth: true }),
+  createOrder: (payload) => request('/orders', { method: 'POST', body: payload, auth: true }),
+  getOrders: () => request('/orders', { auth: true }),
   forgot: (email) => request('/auth/forgot', { method: 'POST', body: { email } }),
 };

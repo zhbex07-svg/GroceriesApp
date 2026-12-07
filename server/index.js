@@ -10,10 +10,13 @@ const scrypt = promisify(crypto.scrypt);
 const PORT = Number(process.env.PORT) || 4000;
 const DB_FILE = path.join(__dirname, 'data.json');
 const SESSION_DAYS = 30;
+const DELIVERY_FEES = { standard: 0, express: 2.99, pickup: 0 };
+const PROMOS = { NECTAR10: 0.1, WELCOME20: 0.2, FRESH15: 0.15 };
+const money = (n) => Math.round(n * 100) / 100;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 /* ---------- storage (JSON file) ---------- */
-let db = { users: [], sessions: [] };
+let db = { users: [], sessions: [], orders: [] };
 try { db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) }; } catch (e) { /* first run */ }
 const save = () => {
   const tmp = DB_FILE + '.tmp';
@@ -130,6 +133,43 @@ const routes = {
     const a = authUser(req);
     if (a) { db.sessions = db.sessions.filter((x) => x.h !== a.hash); save(); }
     return { ok: true };
+  },
+
+
+  // Orders: the server recomputes every amount itself, so the client cannot fake prices or totals.
+  'POST /api/orders': async (req, body) => {
+    const a = authUser(req);
+    if (!a) throw fail(401, 'Please log in again');
+    if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > 50) throw fail(400, 'Your cart is empty');
+    const items = body.items.map((i) => ({
+      id: String((i && i.id) || '').slice(0, 64),
+      n: String((i && i.n) || '').slice(0, 80),
+      u: String((i && i.u) || '').slice(0, 80),
+      e: String((i && i.e) || '').slice(0, 16),
+      p: Number(i && i.p),
+      q: Number(i && i.q),
+    }));
+    if (items.some((i) => !i.id || !i.n || !Number.isFinite(i.p) || i.p < 0 || i.p > 10000 || !Number.isInteger(i.q) || i.q < 1 || i.q > 99)) throw fail(400, 'Some items in your cart are invalid');
+    const delivery = Object.prototype.hasOwnProperty.call(DELIVERY_FEES, body.delivery) ? body.delivery : 'standard';
+    const promoCode = typeof body.promo === 'string' ? body.promo.trim().toUpperCase() : '';
+    const disc = PROMOS[promoCode] || 0;
+    const subtotal = money(items.reduce((s, i) => s + i.p * i.q, 0));
+    const discount = money(subtotal * disc);
+    const deliveryFee = DELIVERY_FEES[delivery];
+    const total = money(subtotal - discount + deliveryFee);
+    const payment = typeof body.payment === 'string' && body.payment.trim() ? body.payment.trim().slice(0, 40) : 'Cash on delivery';
+    const number = db.orders.reduce((m, o) => Math.max(m, o.number), 10000) + 1;
+    const order = { id: crypto.randomUUID(), number, uid: a.user.id, items, subtotal, discount, promoCode: disc ? promoCode : '', delivery, deliveryFee, total, payment, status: 'Processing', createdAt: new Date().toISOString() };
+    db.orders.push(order);
+    save();
+    return { order };
+  },
+
+  'GET /api/orders': async (req) => {
+    const a = authUser(req);
+    if (!a) throw fail(401, 'Please log in again');
+    const orders = db.orders.filter((o) => o.uid === a.user.id).sort((x, y) => y.number - x.number);
+    return { orders };
   },
 
   // Demo only: always answers the same way so it does not reveal which emails exist. No email is sent.
